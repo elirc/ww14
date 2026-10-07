@@ -24,10 +24,40 @@ Examples of authorization boundaries:
 - Manager compliance view: `src/app/api/team/compliance/route.ts` calls `complianceService.getTeamCompliance()`, which checks `teamCompliance:read` in `src/services/complianceService.ts` and then narrows visible users with `findManagerTeam()` in `src/repositories/userRepository.ts`.
 - Learner assessment submission: `src/app/api/enrollments/[enrollmentId]/attempt/route.ts` calls `submitAssessment()` in `src/services/enrollmentService.ts`, which checks `enrollments:submitAssessment` and then enforces that a learner can only act on their own enrollment.
 
-Approximate locations to read:
+Exact locations to read:
 
-- Session parsing: top half of `src/lib/auth/session.ts`
-- Permission map: middle of `src/lib/permissions/policies.ts`
-- Guard enforcement: top of `src/lib/permissions/requirePermission.ts`
-- Tenant context resolution: top of `src/services/serviceHelpers.ts`
-- Tenant-scoped queries: `where` clauses across `src/repositories/*.ts`, especially `findCourseById()` and `listEnrollmentsForUsers()`
+- Session parsing: `src/lib/auth/session.ts:20-27` (`getSessionFromRequest`, header-based, no fallback) and `:29-35` (`getServerSession`, which falls back to the `manager` token)
+- Demo identities: `src/lib/auth/demoSessions.ts:9-45`. All five share `organizationId: "org_acme"`, including `platform-admin`
+- Permission map: `src/lib/permissions/policies.ts:9-19`
+- Guard enforcement: `src/lib/permissions/requirePermission.ts:11-19`
+- Tenant context resolution: `src/services/serviceHelpers.ts:10-16`
+- Tenant-scoped queries: `findCourseById()` (`courseRepository.ts:52-60`), `listEnrollmentsForUsers()` (`enrollmentRepository.ts:83-101`), and `findManagerTeam()` (`userRepository.ts:22-32`)
+
+## Permission matrix
+
+Read straight from `policies.ts:9-19`:
+
+| Permission | PLATFORM_ADMIN | ORG_ADMIN | COMPLIANCE_MANAGER | COURSE_AUTHOR | LEARNER |
+|---|---|---|---|---|---|
+| courses:read | yes | yes | yes | yes | yes |
+| courses:create / courses:publish | yes | yes | — | yes | — |
+| learningPaths:manage | yes | yes | — | yes | — |
+| assignments:create / assignments:cancel | yes | yes | yes | — | — |
+| teamCompliance:read | yes | yes | yes | — | — |
+| enrollments:submitAssessment | yes | yes | yes | — | yes |
+| jobs:run | yes | — | — | — | — |
+
+`listLearningPaths` checks `courses:read`, not a path-specific permission (`learningPathService.ts:23`). Every role can list learning paths, including unpublished ones. `listCourses` hides drafts from `LEARNER` (`courseService.ts:31-34`), but `listLearningPaths` has no equivalent filter.
+
+## Where the boundaries leak
+
+1. **Assessment submission is not owner-restricted for staff roles.** The ownership check runs only when `actor.role === "LEARNER"` (`enrollmentService.ts:39-41`). Any `ORG_ADMIN`, `COMPLIANCE_MANAGER`, or `PLATFORM_ADMIN` can post a score to any enrollment in their organization, and a passing score issues a certificate. The audit row records the real actor (line 63), so the action is traceable but not prevented.
+2. **The score itself is trusted.** The route forwards `input.score` (`attempt/route.ts:18-20`). There is no server-side assessment.
+3. **`PLATFORM_ADMIN` is still org-bound in practice.** `requirePermission` exempts it from the org-membership check (line 16), but almost every service then calls `requireActorOrganization` (`serviceHelpers.ts:10-16`), which demands an `organizationId`. The demo platform admin has `org_acme`, so this never shows. A real platform admin with `organizationId: null` would get 403 from every tenant service.
+4. **The internal job is not platform-wide.** `runComplianceSnapshotJob` requires `jobs:run` and then uses the actor's own `organizationId` and a hard-coded `"user_manager"` (`complianceService.ts:68-96`).
+5. **Server pages authenticate by default.** `getServerSession()` falls back to `"manager"` (`session.ts:32`). That is fine for a demo, but it differs from the API, which returns 401 without a token.
+
+## Exercise
+
+**Goal:** Demonstrate finding 1 without a database.
+**Check:** In `tests/completion-workflows.test.ts`, the fixture's enrollment belongs to `learner.userId`. Call `submitAssessment(manager, "enrollment", 90)` (`manager` is `buildActor("COMPLIANCE_MANAGER")`, line 9). The call resolves with `status: "COMPLETED"`, `h.state.certificates` has length 1, and the audit's `actorUserId` is `compliance_manager_user` (per `tests/factories/actorFactory.ts:6`).

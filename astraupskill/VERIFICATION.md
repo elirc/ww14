@@ -53,11 +53,11 @@ export async function submitAssessment(actor: ActorSession, enrollmentId: string
 
 ## Recorded command evidence
 
-The full suite passed **21 tests**. Counts refer to tests, not commands.
+The original run reported that the full suite passed **21 tests**. Counts refer to tests, not commands. The committed JSON records contain exit codes and timings but not test counts, and the `.log` files they name were not committed. You can still check the number against the source: `tests/completion-workflows.test.ts` has 12 `it` blocks plus one `it.each` over 5 scores (17 cases), and the other four test files have one case each, which gives 21. Nothing in this table was re-run for the current documentation revision. The runs were recorded on 2026-09-19 in a staging directory (`cwd` in each JSON), not in this clone.
 
 | Check | Exact command arguments | Exit | Evidence |
 |---|---|---:|---|
-| `resume14-tests-03` | `["npm.cmd", "test", "--", "--maxWorkers=1", "--testTimeout=30000"]` | 0 | [record](evidence/resume14-tests-03.json), [log](evidence/resume14-tests-03.log) |
-| `resume14-types-02` | `["npm.cmd", "run", "typecheck"]` | 0 | [record](evidence/resume14-types-02.json), [log](evidence/resume14-types-02.log) |
-| `resume14-build-01` | `["npm.cmd", "run", "build"]` | 0 | [record](evidence/resume14-build-01.json), [log](evidence/resume14-build-01.log) |
-| `resume14-generate-02` | `["node", "node_modules/prisma/build/index.js", "generate"]` | 0 | [record](evidence/resume14-generate-02.json), [log](evidence/resume14-generate-02.log) |
+| `resume14-tests-03` | `["npm.cmd", "test", "--", "--maxWorkers=1", "--testTimeout=30000"]` | 0 | [record](evidence/resume14-tests-03.json), log `resume14-tests-03.log` (not committed) |
+| `resume14-types-02` | `["npm.cmd", "run", "typecheck"]` | 0 | [record](evidence/resume14-types-02.json), log `resume14-types-02.log` (not committed) |
+| `resume14-build-01` | `["npm.cmd", "run", "build"]` | 0 | [record](evidence/resume14-build-01.json), log `resume14-build-01.log` (not committed) |
+| `resume14-generate-02` | `["node", "node_modules/prisma/build/index.js", "generate"]` | 0 | [record](evidence/resume14-generate-02.json), log `resume14-generate-02.log` (not committed) |

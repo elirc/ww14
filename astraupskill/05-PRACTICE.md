@@ -10,6 +10,36 @@ Exercise four: replay upsertAssignmentEnrollment against a completed record usin
 
 Exercise five: add one month to January 31 at 23:45 UTC in 2024 and 2025. Preserve seconds and milliseconds. Contrast the expected February dates with native local setMonth rollover. Finally inspect the unique-index migration and write an upgrade plan that reviews existing duplicate enrollment IDs without silently deleting any certificate records.
 
+## Goals and Checks
+
+Each exercise above has an observable check:
+
+| # | Goal | Check |
+|---|---|---|
+| 1 | Terminal completion is stable | After the first pass, `structuredClone(h.state)` equals the state after a later pass **and** a later fail. This is exactly the assertion in `tests/completion-workflows.test.ts:41-42`. |
+| 2 | A conditional loser writes nothing | With `h.loseEnrollment = true` the call rejects with `status: 409` and the whole state is unchanged (`completion-workflows.test.ts:62-64`). The predicate you list matches `enrollmentRepository.ts:76`: `id`, `organizationId`, `userId`, `status`. |
+| 3 | Schema rejects before any transaction | `h.transaction` is never called for the six bad patches (`completion-workflows.test.ts:74-77`). You can name which `superRefine` branch rejects each one (`src/lib/validation/assignmentSchemas.ts:20-51`). |
+| 4 | Replay preserves history | `h.queries.find(q => q.upsert).upsert` deep-equals `{ dueDate }`, which proves the update branch carries nothing else (`completion-workflows.test.ts:82`; source `enrollmentRepository.ts:30-32`). |
+| 5 | UTC clamping | `addMonths(new Date("2024-01-31T23:45:12.123Z"), 1)` gives `2024-02-29T23:45:12.123Z`, and the 2025 input gives `2025-02-28T23:45:12.123Z` (`completion-workflows.test.ts:95-96`). |
+
+## Further exercises
+
+**6. Manager-issued certificate.**
+*Goal:* Show that a `COMPLIANCE_MANAGER` can complete another user's enrollment.
+*Check:* Write a test that calls `submitAssessment(manager, "enrollment", 90)` against the fixture, where the enrollment's `userId` is the learner's. It resolves with `status: "COMPLETED"` and one certificate. The path is: `policies.ts:17` grants the permission, and the ownership guard at `enrollmentService.ts:39` only fires for `LEARNER`. The audit row records the manager as `actorUserId` (line 63), so the action is at least attributable.
+
+**7. Unpublished learning path.**
+*Goal:* Decide whether `createAssignment` should accept a learning path with `isPublished: false`.
+*Check:* Confirm that `assignmentService.ts:66-76` checks only existence and non-empty `courses`, and never reads `learningPath.isPublished` (grep shows `isPublished` appears only in the schema, the validation schema, and the repository input type). Propose the one-line guard and where it goes.
+
+**8. Lapsed certificates count as compliant.**
+*Goal:* Predict how `summarizeEnrollments` classifies a `COMPLETED` enrollment whose `expiresAt` is in the past.
+*Check:* It is not `OVERDUE`, and the expiring-soon branch requires `expiresAt >= now` (`complianceService.ts:25-29`), so it falls through to `compliantCount` (31-33). Because no code writes `EXPIRED`, a lapsed certificate keeps counting as compliant.
+
+**9. Malformed JSON.**
+*Goal:* Predict the status for `POST /api/assignments` with body `not json`.
+*Check:* `parseJson` calls `request.json()` before `safeParse` (`src/lib/api/route.ts:15`). The `SyntaxError` is not an `AppError`, so `fromError` returns **500** `INTERNAL_SERVER_ERROR` (`src/lib/api/response.ts:33-41`).
+
 ## Source excerpt
 
 From [src/lib/validation/assignmentSchemas.ts](../src/lib/validation/assignmentSchemas.ts).

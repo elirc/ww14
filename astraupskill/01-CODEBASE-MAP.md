@@ -10,6 +10,26 @@ cancelAssignment performs its scoped lookup, ACTIVE check, conditional update an
 
 serviceHelpers.ts contains the shared actor-organization guard and UTC month-clamping function. The Prisma schema and additive migration define the persistence uniqueness boundary. Both application orchestration and database constraints matter; a service test alone cannot demonstrate that an index has been deployed.
 
+## File-and-line map
+
+| Concern | File:lines |
+|---|---|
+| Route entry for assessments | `src/app/api/enrollments/[enrollmentId]/attempt/route.ts:16-22`: `requireSession`, `parseJson(submitAssessmentSchema)`, then the service |
+| Permission map | `src/lib/permissions/policies.ts:9-19` |
+| Permission plus org-membership guard | `src/lib/permissions/requirePermission.ts:11-19` |
+| Transition table | `src/services/enrollmentService.ts:18-29` (`transitionEnrollmentStatus`) |
+| Assessment workflow | `src/services/enrollmentService.ts:31-68` |
+| Conditional enrollment write | `src/repositories/enrollmentRepository.ts:63-81` |
+| Certificate insert | `src/repositories/certificationRepository.ts:19-23` |
+| Assignment create / cancel | `src/services/assignmentService.ts:32-131` / `133-148` |
+| Conditional assignment cancel | `src/repositories/assignmentRepository.ts:39-46` |
+| Replay-safe upsert | `src/repositories/enrollmentRepository.ts:18-42`. The update branch is lines 30-32 |
+| UTC month math | `src/services/serviceHelpers.ts:19-34` |
+| One certificate per enrollment | `prisma/schema.prisma:191` (`certification Certification?`) and `:203` (`enrollmentId String @unique`), plus the migration SQL |
+| Error-to-HTTP mapping | `src/lib/api/response.ts:19-42`. `AppError` subclasses are in `src/lib/api/errors.ts` (401/403/404/409/422) |
+
+**Exercise.** *Goal:* For a `LEARNER` posting a passing score to their own `NOT_STARTED` enrollment, list every database call in order. *Check:* `enrollment.findFirst` (scoped read), `enrollment.updateMany` (conditional), `enrollment.findFirst` (re-read inside `updateEnrollmentAttempt`, line 80), `certification.create`, `auditLog.create`. All five run on the same transaction client `tx`.
+
 ## Source excerpt
 
 From [src/repositories/enrollmentRepository.ts](../src/repositories/enrollmentRepository.ts).
